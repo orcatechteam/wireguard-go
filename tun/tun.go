@@ -17,9 +17,7 @@ const (
 	EventMTUUpdate
 )
 
-var Printf = NoPrintf
-
-func NoPrintf(format string, a ...any) (n int, err error) { return n, err }
+var Printf func(format string, a ...any) (n int, err error)
 
 type Device interface {
 	// File returns the file descriptor of the device.

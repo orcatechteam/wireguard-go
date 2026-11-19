@@ -27,7 +27,7 @@ type IPCError struct {
 }
 
 func (s IPCError) Error() string {
-	return fmt.Sprintf("IPC error %d: %v", s.code, s.err)
+	return fmt.Sprintf("IPC error %d: %s", s.code, s.err)
 }
 
 func (s IPCError) Unwrap() error {

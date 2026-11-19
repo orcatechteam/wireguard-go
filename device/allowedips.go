@@ -191,23 +191,31 @@ func (trie parentIndirection) insert(ip []byte, cidr uint8, peer *Peer) {
 func (node *trieEntry) lookup(ip []byte) *Peer {
 	var found *Peer
 	size := uint8(len(ip))
-	Printf("IP: %X, Bits: %X, CDIR: %d\n", ip, node.bits, node.cidr)
+	if Printf != nil {
+		Printf("IP: %X, Bits: %X, CDIR: %d\n", ip, node.bits, node.cidr)
+	}
 	for node != nil && commonBits(node.bits, ip) >= node.cidr {
 		if node.peer != nil {
-			Printf("Found: %s\n", node.peer)
+			if Printf != nil {
+				Printf("Found: %s\n", node.peer)
+			}
 			found = node.peer
 		}
 
-		Printf("Bit At Byte: %d == %d\n", node.bitAtByte, size)
+		if Printf != nil {
+			Printf("Bit At Byte: %d == %d\n", node.bitAtByte, size)
+		}
 		if node.bitAtByte == size {
 			break
 		}
 		bit := node.choose(ip)
 		node = node.child[bit]
-		if node != nil {
-			Printf("IP: %X, Bits: %X, CDIR: %d\n", ip, node.bits, node.cidr)
-		} else {
-			Printf("Node is nil")
+		if Printf != nil {
+			if node != nil {
+				Printf("IP: %X, Bits: %X, CDIR: %d\n", ip, node.bits, node.cidr)
+			} else {
+				Printf("Node is nil")
+			}
 		}
 	}
 	return found

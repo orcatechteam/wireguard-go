@@ -358,9 +358,9 @@ func (device *Device) RoutineHandshake(id int) {
 			peer, err := device.ConsumeMessageInitiation(&msg)
 			if err != nil {
 				if peer != nil {
-					peer.handleErrorf("received invalid initiation message: %s", err)
+					peer.handleErrorf("received invalid initiation message", err)
 				} else {
-					device.log.Errorf("Routine: handshake: %s: received invalid initiation message: %s", elem.endpoint, err)
+					device.log.Errorf("Routine: handshake: %s: received invalid initiation message", elem.endpoint, err)
 				}
 				goto skip
 			}
@@ -380,8 +380,8 @@ func (device *Device) RoutineHandshake(id int) {
 			}
 
 			peer.rxBytes.Add(uint64(len(elem.packet)))
-			if !peer.handleErrorf("failed to send handshake response: %s", peer.SendHandshakeResponse()) && sendKeepAlive {
-				peer.handleErrorf("failed to send keep alive in message initiation: %s", peer.SendKeepalive())
+			if !peer.handleErrorf("failed to send handshake response", peer.SendHandshakeResponse()) && sendKeepAlive {
+				peer.handleErrorf("failed to send keep alive in message initiation", peer.SendKeepalive())
 			}
 
 		case MessageResponseType:

@@ -40,9 +40,7 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-var Printf = NoPrintf
-
-func NoPrintf(format string, a ...any) (n int, err error) { return n, err }
+var Printf func(format string, a ...any) (n int, err error)
 
 type Net struct {
 	ep             *channel.Endpoint
@@ -138,7 +136,10 @@ func (tun *Net) Read(buf [][]byte, sizes []int, offset int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	Printf("TUN: read: %X\n", buf[0][offset:offset+n])
+
+	if Printf != nil {
+		Printf("TUN: read: %X\n", buf[0][offset:offset+n])
+	}
 	sizes[0] = n
 	return 1, nil
 }
@@ -150,7 +151,9 @@ func (tun *Net) Write(buffers [][]byte, offset int) (int, error) {
 			continue
 		}
 
-		Printf("TUN: write: %X\n", buf)
+		if Printf != nil {
+			Printf("TUN: write: %X\n", buf)
+		}
 		pkb := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(packet)})
 		switch packet[0] >> 4 {
 		case 4:

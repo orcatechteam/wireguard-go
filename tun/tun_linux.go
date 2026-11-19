@@ -356,7 +356,9 @@ func (tun *NativeTun) Write(bufs [][]byte, offset int) (int, error) {
 		}
 	}
 	for _, bufsI := range tun.toWrite {
-		Printf("TUN: write: %X\n", bufs[bufsI][offset:])
+		if Printf != nil {
+			Printf("TUN: write: %X\n", bufs[bufsI][offset:])
+		}
 		n, err := tun.tunFile.Write(bufs[bufsI][offset:])
 		if errors.Is(err, syscall.EBADFD) {
 			return total, os.ErrClosed
@@ -461,7 +463,9 @@ func (tun *NativeTun) Read(bufs [][]byte, sizes []int, offset int) (int, error) 
 			readInto = tun.readBuff[:]
 		}
 		n, err := tun.tunFile.Read(readInto)
-		Printf("TUN: Read: %X\n", readInto[:n])
+		if Printf != nil {
+			Printf("TUN: Read: %X\n", readInto[:n])
+		}
 		if errors.Is(err, syscall.EBADFD) {
 			err = os.ErrClosed
 		}
