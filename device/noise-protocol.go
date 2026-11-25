@@ -512,7 +512,7 @@ func (device *Device) CreateMessageResponse(peer *Peer) (*MessageResponse, error
 	return &msg, nil
 }
 
-func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (*Peer, error) {
+func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (peer *Peer,err error) {
 	device.log.Verbosef("consume message response: (sender: %d, receiver: %d)", msg.Sender, msg.Receiver)
 
 	if msg.Type != MessageResponseType {
@@ -528,11 +528,12 @@ func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (*Peer, error
 	}
 
 	var (
-		hash     [blake2s.Size]byte
-		chainKey [blake2s.Size]byte
+		hash           [blake2s.Size]byte
+		chainKey       [blake2s.Size]byte
+		localEphemeral NoisePrivateKey
 	)
 
-	err := func() error {
+	err := func() (err error) {
 		// lock handshake state
 
 		handshake.mutex.RLock()
@@ -582,11 +583,14 @@ func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (*Peer, error
 		// authenticate transcript
 
 		aead, _ := chacha20poly1305.New(key[:])
-		_, err = aead.Open(nil, ZeroNonce[:], msg.Empty[:], hash[:])
-		if err != nil {
+		if _, err = aead.Open(nil, ZeroNonce[:], msg.Empty[:], hash[:]); err != nil {
 			return fmt.Errorf("failed to open aead: %w", err)
 		}
 		mixHash(&hash, &hash, msg.Empty[:])
+
+		// allow unlocking temporarily
+		copy(localEphemeral[:], handshake.localEphemeral[:])
+
 		return nil
 	}()
 
@@ -597,18 +601,21 @@ func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (*Peer, error
 	// update handshake state
 
 	handshake.mutex.Lock()
-
-	handshake.hash = hash
-	handshake.chainKey = chainKey
-	handshake.remoteIndex = msg.Sender
-	handshake.state = handshakeResponseConsumed
-
+	if handshake.state == handshakeInitiationCreated &&
+		handshake.localEphemeral.Equals(localEphemeral) {
+		handshake.hash = hash
+		handshake.chainKey = chainKey
+		handshake.remoteIndex = msg.Sender
+		handshake.state = handshakeResponseConsumed
+		peer = lookup.peer
+	}
 	handshake.mutex.Unlock()
 
 	setZero(hash[:])
 	setZero(chainKey[:])
+	setZero(localEphemeral[:])
 
-	return lookup.peer, nil
+	return peer,nil
 }
 
 /* Derives a new keypair from the current handshake state
