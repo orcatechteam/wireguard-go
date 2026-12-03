@@ -86,7 +86,7 @@ func (peer *Peer) SendKeepalive() error {
 		elemsContainer.elems = append(elemsContainer.elems, elem)
 		select {
 		case peer.queue.staged <- elemsContainer:
-			//peer.device.log.Verbosef("%v - Sending keepalive packet", peer)
+			peer.device.log.Verbosef("%v - Sending keepalive packet", peer)
 		default:
 			peer.device.PutMessageBuffer(elem.buffer)
 			peer.device.PutOutboundElement(elem)
@@ -102,14 +102,14 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
 	}
 
 	peer.handshake.mutex.RLock()
-	if time.Since(peer.handshake.lastSentHandshake) < RekeyTimeout && peer.handshake.state != handshakeZeroed {
+	if time.Since(peer.handshake.lastSentHandshake) < RekeyTimeout {
 		peer.handshake.mutex.RUnlock()
 		return nil
 	}
 	peer.handshake.mutex.RUnlock()
 
 	peer.handshake.mutex.Lock()
-	if time.Since(peer.handshake.lastSentHandshake) < RekeyTimeout && peer.handshake.state != handshakeZeroed {
+	if time.Since(peer.handshake.lastSentHandshake) < RekeyTimeout {
 		peer.handshake.mutex.Unlock()
 		return nil
 	}
@@ -131,10 +131,10 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
 	buffers := peer.getBuffers(packet)
 	err = peer.SendBuffers(buffers)
 	peer.putBuffers(buffers)
+	peer.timersHandshakeInitiated()
 	if err != nil {
 		return fmt.Errorf("failed to send handshake initiation: %w", err)
 	}
-	peer.timersHandshakeInitiated()
 	return nil
 }
 
@@ -195,8 +195,7 @@ func (peer *Peer) keepKeyFreshSending() error {
 	if keypair == nil {
 		return nil
 	}
-	nonce := keypair.sendNonce.Load()
-	if nonce > RekeyAfterMessages || (keypair.isInitiator && time.Since(keypair.created) > RekeyAfterTime) {
+	if keypair.sendNonce.Load() > RekeyAfterMessages || (keypair.isInitiator && time.Since(keypair.created) > RekeyAfterTime) {
 		if err := peer.SendHandshakeInitiation(false); err != nil {
 			return fmt.Errorf("failed to send handshake initiation: %w", err)
 		}
@@ -495,6 +494,10 @@ func (peer *Peer) RoutineSequentialSender(maxBatchSize int) {
 			return
 		}
 		if !peer.isRunning.Load() {
+			if Printf != nil {
+				Printf("%s: routine sequential sender: not running\n", peer)
+			}
+
 			// peer has been stopped; return re-usable elems to the shared pool.
 			// This is an optimization only. It is possible for the peer to be stopped
 			// immediately after this check, in which case, elem will get processed.
@@ -534,15 +537,7 @@ func (peer *Peer) RoutineSequentialSender(maxBatchSize int) {
 			device.PutOutboundElement(elem)
 		}
 		device.PutOutboundElementsContainer(elemsContainer)
-		switch {
-		case err == nil:
-		case errors.Is(err, errNoKnownEndpoint):
-		case errors.Is(err, net.ErrClosed):
-			// need to do in a go routine as stop waits for this routine to exit, add to device wait instead
-			peer.stopInRoutine(peer.persistentKeepaliveInterval.Load() == 0)
-			device.log.Errorf("%v - peer disconnected: %v", peer, err)
-			continue
-		default:
+		if err != nil {
 			var errGSO conn.ErrUDPGSODisabled
 			if errors.As(err, &errGSO) {
 				device.log.Verbosef(err.Error())

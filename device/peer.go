@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/tai64n"
 )
 
 var errNoKnownEndpoint = errors.New("no known endpoint for peer")
@@ -136,9 +135,16 @@ func (device *Device) NewPeer(pk NoisePublicKey) (*Peer, error) {
 }
 
 func (peer *Peer) SendBuffers(buffers [][]byte) (err error) {
+	if Printf != nil {
+		Printf("%s: send buffers: %d\n", peer, len(buffers))
+	}
+
 	peer.device.net.RLock()
 	if peer.device.isClosed() {
 		peer.device.net.RUnlock()
+		if Printf != nil {
+			Printf("%s: send buffers: device closed\n", peer)
+		}
 		return nil
 	}
 
@@ -147,6 +153,9 @@ func (peer *Peer) SendBuffers(buffers [][]byte) (err error) {
 	if endpoint == nil {
 		peer.endpoint.Unlock()
 		peer.device.net.RUnlock()
+		if Printf != nil {
+			Printf("%s: send buffers: no known endpoint\n", peer)
+		}
 		return errNoKnownEndpoint
 	}
 	if peer.endpoint.clearSrcOnTx {
@@ -259,13 +268,6 @@ func (peer *Peer) ZeroAndFlushAll() {
 	handshake := &peer.handshake
 	handshake.mutex.Lock()
 	device.indexTable.Delete(handshake.localIndex)
-	peer.handshake.localIndex = 0
-	peer.handshake.remoteIndex = 0
-	peer.handshake.lastInitiationConsumption = time.Time{}
-	peer.handshake.lastSentHandshake = time.Time{}
-	peer.handshake.lastTimestamp = tai64n.Timestamp{}
-	peer.lastHandshakeNano.Swap(0)
-	setZero(peer.handshake.presharedKey[:])
 	handshake.Clear()
 	handshake.mutex.Unlock()
 
@@ -283,7 +285,7 @@ func (peer *Peer) ExpireCurrentKeypairs() {
 	keypairs := &peer.keypairs
 	keypairs.Lock()
 	if keypairs.current != nil {
-		keypairs.current.sendNonce.Store(RejectAfterMessages)
+		keypairs.current.sendNonce.Store(uint64(RejectAfterMessages))
 	}
 	if next := keypairs.next.Load(); next != nil {
 		next.sendNonce.Store(RejectAfterMessages)
@@ -291,7 +293,7 @@ func (peer *Peer) ExpireCurrentKeypairs() {
 	keypairs.Unlock()
 }
 
-func (peer *Peer) Stop(stopKeepAlive bool) {
+func (peer *Peer) Stop() {
 	peer.state.Lock()
 	defer peer.state.Unlock()
 
@@ -303,11 +305,6 @@ func (peer *Peer) Stop(stopKeepAlive bool) {
 	defer peer.device.log.Verbosef("%v - Stopped", peer)
 
 	peer.timersStop()
-	if stopKeepAlive && peer.timers.persistentKeepalive != nil {
-		peer.device.log.Verbosef("%v - stopping persistent keep alive", peer)
-		peer.timers.persistentKeepalive.DelSync()
-	}
-
 	// Signal that RoutineSequentialSender and RoutineSequentialReceiver should exit.
 	peer.queue.inbound.c <- nil
 	peer.queue.outbound.c <- nil
@@ -334,22 +331,4 @@ func (peer *Peer) markEndpointSrcForClearing() {
 		return
 	}
 	peer.endpoint.clearSrcOnTx = true
-}
-
-func (peer *Peer) stopInRoutine(stopKeepAlive bool) {
-	peer.device.peers.stopping.Add(1)
-	go peer.stopRoutine(stopKeepAlive)
-	// wait for stop to indicate that has starting shutting down, otherwise more processing will happen
-	peer.waitUntilStopping()
-}
-
-func (peer *Peer) stopRoutine(stopKeepAlive bool) {
-	peer.device.peers.stopping.Done()
-	peer.Stop(stopKeepAlive)
-}
-
-func (peer *Peer) waitUntilStopping() {
-	for peer.isRunning.Load() {
-		time.Sleep(100 * time.Millisecond)
-	}
 }

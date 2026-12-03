@@ -151,7 +151,7 @@ func (device *Device) isUp() bool {
 func removePeerLocked(device *Device, peer *Peer, key NoisePublicKey) {
 	// stop routing and processing of packets
 	device.allowedips.RemoveByPeer(peer)
-	peer.Stop(true)
+	peer.Stop()
 
 	// remove from peer map
 	delete(device.peers.keyMap, key)
@@ -245,7 +245,7 @@ func (device *Device) downLocked() error {
 
 	device.peers.RLock()
 	for _, peer := range device.peers.keyMap {
-		peer.Stop(true)
+		peer.Stop()
 	}
 	device.peers.RUnlock()
 	device.log.Verbosef("Device down")

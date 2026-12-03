@@ -86,7 +86,7 @@ func expiredRetransmitHandshake(peer *Peer) {
 		peer.markEndpointSrcForClearing()
 
 		if err := peer.SendHandshakeInitiation(true); err != nil {
-			peer.handleErrorf(fmt.Sprintf("failed to send handshake initiation (type: %d)", peer.timers.handshakeAttempts.Load()+1), err)
+			peer.handleErrorf(fmt.Sprintf("failed to send handshake initiation (try: %d)", peer.timers.handshakeAttempts.Load()+1), err)
 		} else {
 			peer.device.log.Verbosef("%s - Handshake expired and retransmitted", peer)
 		}
@@ -96,7 +96,7 @@ func expiredRetransmitHandshake(peer *Peer) {
 	peer.device.log.Verbosef("%s - Handshake did not complete after %d attempts, giving up", peer, MaxTimerHandshakes+2)
 
 	// only stop keep alive if not persistent
-	if peer.timersActive() && peer.timers.persistentKeepalive == nil {
+	if peer.timersActive() {
 		peer.timers.sendKeepalive.Del()
 	}
 
@@ -111,18 +111,14 @@ func expiredRetransmitHandshake(peer *Peer) {
 	if peer.timersActive() && !peer.timers.zeroKeyMaterial.IsPending() {
 		peer.timers.zeroKeyMaterial.Mod(RejectAfterTime * 3)
 	}
-
-	// need to do in a go routine as stop waits for this routine to exit, add to device wait instead
-	peer.stopInRoutine(peer.persistentKeepaliveInterval.Load() == 0)
 }
 
 func expiredSendKeepalive(peer *Peer) {
-	if !peer.handleErrorf("failed to send keep alive after expiration", peer.SendKeepalive()) {
-		if peer.timers.needAnotherKeepalive.Load() {
-			peer.timers.needAnotherKeepalive.Store(false)
-			if peer.timersActive() {
-				peer.timers.sendKeepalive.Mod(KeepaliveTimeout)
-			}
+	peer.handleErrorf("failed to send keep alive after expiration", peer.SendKeepalive())
+	if peer.timers.needAnotherKeepalive.Load() {
+		peer.timers.needAnotherKeepalive.Store(false)
+		if peer.timersActive() {
+			peer.timers.sendKeepalive.Mod(KeepaliveTimeout)
 		}
 	}
 }
@@ -140,9 +136,9 @@ func expiredZeroKeyMaterial(peer *Peer) {
 }
 
 func expiredPersistentKeepalive(peer *Peer) {
-	// ensure the peer has been started
-	peer.Start()
-	peer.handleErrorf("failed to send persistent keep alive", peer.SendKeepalive())
+	if peer.persistentKeepaliveInterval.Load() > 0 {
+		peer.handleErrorf("failed to send persistent keep alive", peer.SendKeepalive())
+	}
 }
 
 /* Should be called after an authenticated data packet is sent. */
@@ -214,10 +210,6 @@ func (peer *Peer) timersInit() {
 	peer.timers.sendKeepalive = peer.NewTimer(expiredSendKeepalive)
 	peer.timers.newHandshake = peer.NewTimer(expiredNewHandshake)
 	peer.timers.zeroKeyMaterial = peer.NewTimer(expiredZeroKeyMaterial)
-}
-
-func (peer *Peer) initPersistentKeepAliveTimer() {
-	peer.device.log.Verbosef("%v - starting persistent keep alive", peer)
 	peer.timers.persistentKeepalive = peer.NewTimer(expiredPersistentKeepalive)
 }
 
@@ -232,4 +224,5 @@ func (peer *Peer) timersStop() {
 	peer.timers.sendKeepalive.DelSync()
 	peer.timers.newHandshake.DelSync()
 	peer.timers.zeroKeyMaterial.DelSync()
+	peer.timers.persistentKeepalive.DelSync()
 }

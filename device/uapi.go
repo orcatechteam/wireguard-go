@@ -205,7 +205,9 @@ func (device *Device) handleDeviceLine(key, value string) error {
 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to set private_key: %w", err)
 		}
 		device.log.Verbosef("UAPI: Updating private key")
-		device.SetPrivateKey(sk)
+		if err = device.SetPrivateKey(sk); err != nil {
+			return ipcErrorf(ipc.IpcErrorInvalid, "failed to set private_key: %w", err)
+		}
 
 	case "listen_port":
 		port, err := strconv.ParseUint(value, 10, 16)
@@ -268,12 +270,10 @@ func (peer *ipcSetPeer) handlePostConfig() {
 		peer.device.log.Verbosef("%s - UAPI: Starting endpoint %s", peer.Peer, peer.endpoint.val)
 		peer.Start()
 		if peer.pkaOn {
-			peer.initPersistentKeepAliveTimer()
-			if peer.handleErrorf("failed to send keep alive after post config", peer.SendKeepalive()) {
-				return
-			}
+			peer.handleErrorf("failed to send keep alive after post config", peer.SendKeepalive())
+		} else {
+			peer.handleErrorf("failed to send staged packets", peer.SendStagedPackets())
 		}
-		peer.handleErrorf("failed to send staged packets", peer.SendStagedPackets())
 	}
 }
 

@@ -108,9 +108,10 @@ func (device *Device) RoutineReceiveIncoming(maxBatchSize int, recv conn.Receive
 
 	for {
 		count, err = recv(bufs, sizes, endpoints)
-		//device.log.Verbosef("Routine: receive incoming %s - received count %d", recvName, count)
+		device.log.Verbosef("Routine: receive incoming %s - received count %d", recvName, count)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
+				device.log.Verbosef("Routine: receive incoming - closed")
 				return
 			}
 			device.log.Verbosef("Failed to receive %s packet: %v", recvName, err)
@@ -360,7 +361,7 @@ func (device *Device) RoutineHandshake(id int) {
 				if peer != nil {
 					peer.handleErrorf("received invalid initiation message", err)
 				} else {
-					device.log.Errorf("Routine: handshake: %s: received invalid initiation message", elem.endpoint, err)
+					device.log.Errorf("Routine: handshake: %s: received invalid initiation message: %s", elem.endpoint, err)
 				}
 				goto skip
 			}
@@ -373,16 +374,8 @@ func (device *Device) RoutineHandshake(id int) {
 			// update endpoint
 			peer.SetEndpointFromPacket(elem.endpoint)
 
-			sendKeepAlive := false
-			if !peer.isRunning.Load() {
-				peer.Start()
-				sendKeepAlive = peer.persistentKeepaliveInterval.Load() > 0
-			}
-
 			peer.rxBytes.Add(uint64(len(elem.packet)))
-			if !peer.handleErrorf("failed to send handshake response", peer.SendHandshakeResponse()) && sendKeepAlive {
-				peer.handleErrorf("failed to send keep alive in message initiation", peer.SendKeepalive())
-			}
+			peer.handleErrorf("failed to send handshake response", peer.SendHandshakeResponse())
 
 		case MessageResponseType:
 
@@ -528,9 +521,7 @@ func (peer *Peer) RoutineSequentialReceiver(maxBatchSize int) {
 		peer.rxBytes.Add(rxBytesLen)
 		if validTailPacket >= 0 {
 			peer.SetEndpointFromPacket(elemsContainer.elems[validTailPacket].endpoint)
-			if peer.handleErrorf("failed to keep key fresh receiving", peer.keepKeyFreshReceiving()) {
-				continue
-			}
+			peer.handleErrorf("failed to keep key fresh receiving", peer.keepKeyFreshReceiving())
 			peer.timersAnyAuthenticatedPacketTraversal()
 			peer.timersAnyAuthenticatedPacketReceived()
 		}
@@ -557,9 +548,5 @@ func (peer *Peer) handleErrorf(fmt string, err error) bool {
 		return false
 	}
 	peer.device.log.Errorf("%s: "+fmt+": %s", peer, err)
-	if errors.Is(err, net.ErrClosed) { //|| errors.Is(err, errNoKnownEndpoint) {
-		peer.stopInRoutine(peer.persistentKeepaliveInterval.Load() == 0)
-		return true
-	}
 	return false
 }

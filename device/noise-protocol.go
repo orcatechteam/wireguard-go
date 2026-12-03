@@ -512,7 +512,7 @@ func (device *Device) CreateMessageResponse(peer *Peer) (*MessageResponse, error
 	return &msg, nil
 }
 
-func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (peer *Peer,err error) {
+func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (peer *Peer, err error) {
 	device.log.Verbosef("consume message response: (sender: %d, receiver: %d)", msg.Sender, msg.Receiver)
 
 	if msg.Type != MessageResponseType {
@@ -533,70 +533,69 @@ func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (peer *Peer,e
 		localEphemeral NoisePrivateKey
 	)
 
-	err := func() (err error) {
-		// lock handshake state
+	// lock handshake state
 
-		handshake.mutex.RLock()
-		defer handshake.mutex.RUnlock()
+	handshake.mutex.RLock()
 
-		if handshake.state != handshakeInitiationCreated {
-			return fmt.Errorf("handshake state is %d, expected: %d", handshake.state, handshakeInitiationCreated)
-		}
-
-		// lock private key for reading
-
-		device.staticIdentity.RLock()
-		defer device.staticIdentity.RUnlock()
-
-		// finish 3-way DH
-
-		mixHash(&hash, &handshake.hash, msg.Ephemeral[:])
-		mixKey(&chainKey, &handshake.chainKey, msg.Ephemeral[:])
-
-		ss, err := handshake.localEphemeral.sharedSecret(msg.Ephemeral)
-		if err != nil {
-			return fmt.Errorf("failed to get shared secret from local ephemeral: %w", err)
-		}
-		mixKey(&chainKey, &chainKey, ss[:])
-		setZero(ss[:])
-
-		ss, err = device.staticIdentity.privateKey.sharedSecret(msg.Ephemeral)
-		if err != nil {
-			return fmt.Errorf("failed to get shared secret from static identity: %w", err)
-		}
-		mixKey(&chainKey, &chainKey, ss[:])
-		setZero(ss[:])
-
-		// add preshared key (psk)
-
-		var tau [blake2s.Size]byte
-		var key [chacha20poly1305.KeySize]byte
-		KDF3(
-			&chainKey,
-			&tau,
-			&key,
-			chainKey[:],
-			handshake.presharedKey[:],
-		)
-		mixHash(&hash, &hash, tau[:])
-
-		// authenticate transcript
-
-		aead, _ := chacha20poly1305.New(key[:])
-		if _, err = aead.Open(nil, ZeroNonce[:], msg.Empty[:], hash[:]); err != nil {
-			return fmt.Errorf("failed to open aead: %w", err)
-		}
-		mixHash(&hash, &hash, msg.Empty[:])
-
-		// allow unlocking temporarily
-		copy(localEphemeral[:], handshake.localEphemeral[:])
-
-		return nil
-	}()
-
-	if err != nil {
-		return nil, err
+	if handshake.state != handshakeInitiationCreated {
+		handshake.mutex.RUnlock()
+		return nil, fmt.Errorf("handshake state is %d, expected: %d", handshake.state, handshakeInitiationCreated)
 	}
+
+	// lock private key for reading
+
+	device.staticIdentity.RLock()
+
+	// finish 3-way DH
+
+	mixHash(&hash, &handshake.hash, msg.Ephemeral[:])
+	mixKey(&chainKey, &handshake.chainKey, msg.Ephemeral[:])
+
+	ss, err := handshake.localEphemeral.sharedSecret(msg.Ephemeral)
+	if err != nil {
+		device.staticIdentity.RUnlock()
+		handshake.mutex.RUnlock()
+		return nil, fmt.Errorf("failed to get shared secret from local ephemeral: %w", err)
+	}
+	mixKey(&chainKey, &chainKey, ss[:])
+	setZero(ss[:])
+
+	ss, err = device.staticIdentity.privateKey.sharedSecret(msg.Ephemeral)
+	if err != nil {
+		device.staticIdentity.RUnlock()
+		handshake.mutex.RUnlock()
+		return nil, fmt.Errorf("failed to get shared secret from static identity: %w", err)
+	}
+	mixKey(&chainKey, &chainKey, ss[:])
+	setZero(ss[:])
+
+	// add preshared key (psk)
+
+	var tau [blake2s.Size]byte
+	var key [chacha20poly1305.KeySize]byte
+	KDF3(
+		&chainKey,
+		&tau,
+		&key,
+		chainKey[:],
+		handshake.presharedKey[:],
+	)
+	mixHash(&hash, &hash, tau[:])
+
+	// authenticate transcript
+
+	aead, _ := chacha20poly1305.New(key[:])
+	if _, err = aead.Open(nil, ZeroNonce[:], msg.Empty[:], hash[:]); err != nil {
+		device.staticIdentity.RUnlock()
+		handshake.mutex.RUnlock()
+		return nil, fmt.Errorf("failed to open aead: %w", err)
+	}
+	mixHash(&hash, &hash, msg.Empty[:])
+
+	// allow unlocking temporarily
+	copy(localEphemeral[:], handshake.localEphemeral[:])
+
+	handshake.mutex.RUnlock()
 
 	// update handshake state
 
@@ -615,12 +614,10 @@ func (device *Device) ConsumeMessageResponse(msg *MessageResponse) (peer *Peer,e
 	setZero(chainKey[:])
 	setZero(localEphemeral[:])
 
-	return peer,nil
+	return peer, nil
 }
 
-/* Derives a new keypair from the current handshake state
- *
- */
+// BeginSymmetricSession Derives a new keypair from the current handshake state
 func (peer *Peer) BeginSymmetricSession() error {
 	peer.device.log.Verbosef("%s - begin symmetric session", peer)
 
